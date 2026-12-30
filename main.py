@@ -83,6 +83,10 @@ TURSO_AUTH_TOKEN   = os.environ.get("TURSO_AUTH_TOKEN", "")
 SPORT1_PAGES = ["https://sport1.maariv.co.il/israeli-soccer/ligat-haal/video/",
                 "https://sport1.maariv.co.il/vod/"]
 SPORT1_LINK  = r"/video/\d+"
+# גביע המדינה: עמוד הוידאו של המפעל ריק (30.12.26), והתקציר יושב בתוך
+# כתבת הסיכום — "צפו בתקציר ... ניצחה את ..."
+SPORT1_CUP_PAGES = ["https://sport1.maariv.co.il/israeli-soccer/national-cup/"]
+SPORT1_CUP_LINK  = r"/national-cup/article/\d+"
 SPORT5_LINK  = r"vod\.sport5\.co\.il/\?[^'\"]*Vi=\d+"
 # ליגות בלי VOD ייעודי באתר (ליג 1) — גם כתבות סיכום המחזור
 SPORT5_LINK_OR_ARTICLE = SPORT5_LINK + r"|articles\.aspx\?FolderID=\d+&docID=\d+"
@@ -543,6 +547,23 @@ LEAGUES = {
         # אין ערוץ מרכזי: ההתאחדות הצרפתית מעלה רק נבחרות (נבדק 19.9.26).
         # המקור היחיד הוא ערוצי המועדונים — "OM 3-1 Rennes | Le résumé
         # de la victoire" ו-"8e CDF | ... face à ..." בערוץ של רן.
+    },
+    # source=manual: ל-TheSportsDB אין את המפעל. כל סיבוב מגיע מהבעלים
+    # ויושב ב-MANUAL_FIXTURES; אין מקור לסטטוס או לתוצאה.
+    # ב-30.12.26 ספורט 1, ספורט 5 והמנהלת לא העלו ליוטיוב אף תקציר
+    # מסיבוב ח, ולכן המקור היחיד הוא כתבות הסיכום של ספורט 1.
+    "statecup": {
+        "name": "גביע המדינה",
+        "source": "manual",
+        "cup": True,
+        "web_sources": [
+            {"name": "ספורט 1", "domain": "sport1.maariv.co.il",
+             "scrape_pages": SPORT1_CUP_PAGES, "link_pattern": SPORT1_CUP_LINK,
+             "base": "https://sport1.maariv.co.il",
+             # באותו עמוד יש גם כתבות הכנה והגרלה עם שתי הקבוצות
+             "must_say_highlight": True,
+             "query": "תקציר גביע המדינה {home} {away}"},
+        ],
     },
 }
 
@@ -1376,7 +1397,8 @@ button.no{border-color:#ff4757;color:#ff4757}
 </table></div>
 <script>
 const LEAGUES = {premier:'פרמייר', championship:"צ'מפיונשיפ", israel:'ליגת העל', bundesliga:'בונדסליגה', laliga:'לה ליגה',
-  seriea:'סריה A', ligue1:'ליג 1', ucl:"צ'מפיונס", uel:'ליגה אירופית', mls:'MLS', argentina:'ארגנטינה'};
+  seriea:'סריה A', ligue1:'ליג 1', ucl:"צ'מפיונס", uel:'ליגה אירופית', mls:'MLS', argentina:'ארגנטינה',
+  statecup:'גביע המדינה'};
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function when(iso) {
   if (!iso) return '<span class="muted">—</span>';
@@ -2121,6 +2143,13 @@ def fetch_and_store(league_key: str, purge: bool = False):
         return
     if league["source"] == "football-data":
         fetch_football_data(league_key, purge)
+    elif league["source"] == "manual":
+        # אין מה לשלוף. הסימון כטרי מונע רענון חוזר בכל פתיחה של הטאב
+        conn = get_db()
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                     (f"fetched:{league_key}", _now().isoformat()))
+        conn.commit()
+        conn.close()
     else:
         fetch_sportsdb(league_key, purge)
     # לוח רשמי ידני גובר על נתוני המקור (ראו MANUAL_FIXTURES)
@@ -2137,6 +2166,19 @@ def fetch_and_store(league_key: str, purge: bool = False):
 # גמר גביע הטוטו (28.10, מכבי ת"א–הפועל ת"א) אינו משחק ליגה — לא נכלל.
 # שעון: המרה ל-UTC דרך ISRAEL_TZ — מעבר לשעון חורף 25.10.26 מטופל אוטומטית.
 MANUAL_FIXTURES = {
+    # גביע המדינה. "מחזור" = שלב, כמו בשאר הגביעים: 16=שמינית, 125=רבע,
+    # 150=חצי, 200=גמר. מועד שזז — מעדכנים את השורה, והקיימת מתוקנת.
+    "statecup": [
+        # שמינית גמר, מהבעלים (30.12.26)
+        (16, "2027-01-12", "19:00", "Hapoel Ironi Kiryat Shmona", "Bnei Sakhnin", "", ""),
+        (16, "2027-01-12", "19:15", "Hapoel Acre", "Maccabi Herzliya", "", ""),
+        (16, "2027-01-12", "19:45", "Hapoel Ramat Gan", "Maccabi Bnei Reineh", "", ""),
+        (16, "2027-01-12", "20:00", "Hapoel Tel-Aviv", "Maccabi Petah Tikva", "", ""),
+        (16, "2027-01-13", "19:00", "Maccabi Kiryat Gat", "Hapoel Afula", "", ""),
+        (16, "2027-01-13", "19:45", "Maccabi Netanya", "Ironi Tiberias", "", ""),
+        (16, "2027-01-13", "20:00", "Hapoel Rishon LeZion", "Beitar Jerusalem", "", ""),
+        (16, "2027-01-14", "20:00", "Hapoel Jerusalem", "Maccabi Haifa", "", ""),
+    ],
     "israel": [
         # מחזור 4
         (4,  "2026-09-13", "20:30", "Hapoel Petah Tikva", "Hapoel Be'er Sheva", "שלמה ביטוח", "ספורט 4"),
@@ -2249,7 +2291,30 @@ MANUAL_FIXTURES = {
         (17, "2027-01-02", "18:00", "Bnei Sakhnin", "Hapoel Haifa", "דוחא", ""),
         (17, "2027-01-02", "19:30", "Maccabi Petah Tikva", "Beitar Jerusalem", "שלמה ביטוח", ""),
         (17, "2027-01-03", "20:15", "Hapoel Be'er Sheva", "Hapoel Petah Tikva", "טוטו טרנר", ""),
-        (17, "2027-01-04", "22:30", "Hapoel Tel-Aviv", "Maccabi Tel Aviv", "בלומפילד", ""),
+        (17, "2027-01-04", "20:30", "Hapoel Tel-Aviv", "Maccabi Tel Aviv", "בלומפילד", ""),
+        # מחזורים 18-20: נקראו מ-football.co.il/scores (30.12.26). ל-21-26 יש
+        # שם מפגשים בלי שעה, ולכן הם לא כאן
+        (18, "2027-01-09", "15:00", "Ironi Tiberias", "Maccabi Haifa", "בראל", ""),
+        (18, "2027-01-09", "17:30", "Hapoel Petah Tikva", "Hapoel Tel-Aviv", "שלמה ביטוח", ""),
+        (18, "2027-01-09", "18:00", "Hapoel Jerusalem", "Maccabi Petah Tikva", "טדי", ""),
+        (18, "2027-01-09", "18:00", "Hapoel Ramat Gan", "Bnei Sakhnin", "רחובות", ""),
+        (18, "2027-01-09", "19:30", "Hapoel Ironi Kiryat Shmona", "Hapoel Be'er Sheva", "מרים", ""),
+        (18, "2027-01-10", "20:00", "Hapoel Haifa", "Beitar Jerusalem", "סמי עופר", ""),
+        (18, "2027-01-10", "20:30", "Maccabi Tel Aviv", "Maccabi Netanya", "בלומפילד", ""),
+        (19, "2027-01-16", "15:00", "Hapoel Tel-Aviv", "Hapoel Ironi Kiryat Shmona", "בלומפילד", ""),
+        (19, "2027-01-16", "18:00", "Maccabi Petah Tikva", "Hapoel Haifa", "שלמה ביטוח", ""),
+        (19, "2027-01-16", "18:45", "Hapoel Be'er Sheva", "Ironi Tiberias", "טוטו טרנר", ""),
+        (19, "2027-01-16", "19:30", "Bnei Sakhnin", "Maccabi Tel Aviv", "דוחא", ""),
+        (19, "2027-01-17", "20:15", "Beitar Jerusalem", "Hapoel Ramat Gan", "טדי", ""),
+        (19, "2027-01-18", "19:30", "Maccabi Netanya", "Hapoel Petah Tikva", "מרים", ""),
+        (19, "2027-01-18", "20:30", "Maccabi Haifa", "Hapoel Jerusalem", "סמי עופר", ""),
+        (20, "2027-01-23", "15:00", "Hapoel Ironi Kiryat Shmona", "Maccabi Netanya", "מרים", ""),
+        (20, "2027-01-23", "17:30", "Maccabi Haifa", "Maccabi Petah Tikva", "סמי עופר", ""),
+        (20, "2027-01-23", "18:00", "Hapoel Ramat Gan", "Hapoel Haifa", "רחובות", ""),
+        (20, "2027-01-23", "18:00", "Hapoel Petah Tikva", "Bnei Sakhnin", "שלמה ביטוח", ""),
+        (20, "2027-01-23", "19:30", "Ironi Tiberias", "Hapoel Tel-Aviv", "בראל", ""),
+        (20, "2027-01-24", "20:15", "Hapoel Jerusalem", "Hapoel Be'er Sheva", "טדי", ""),
+        (20, "2027-01-25", "20:30", "Maccabi Tel Aviv", "Beitar Jerusalem", "בלומפילד", ""),
     ],
     # צ'מפיונס ליג 2026-27, שלב הליגה — 8 מחזורים × 18 משחקים.
     # מקור: UEFA "League phase draw results — calendar by matchday" (PDF רשמי).
@@ -2673,6 +2738,10 @@ TEAM_NAMES = {
         "West Ham United": "ווסטהאם", "Wolverhampton Wanderers": "וולבס", "Wrexham": "רקסהאם",
         # ליגת העל
         "Hapoel Tel-Aviv": "הפועל תל אביב", "Maccabi Petah Tikva": "מכבי פתח תקווה",
+        # גביע המדינה — קבוצות מחוץ לליגת העל
+        "Hapoel Acre": "הפועל עכו", "Maccabi Herzliya": "מכבי הרצליה",
+        "Maccabi Bnei Reineh": "מכבי בני ריינה", "Maccabi Kiryat Gat": "מכבי קריית גת",
+        "Hapoel Afula": "הפועל עפולה", "Hapoel Rishon LeZion": "הפועל ראשון לציון",
         # בונדסליגה
         "Augsburg": "אאוגסבורג", "Borussia Mönchengladbach": "בורוסיה מנשנגלדבאך", "Elversberg": "אלברסברג",
         "Freiburg": "פרייבורג", "Hamburg": "המבורג", "Hoffenheim": "הופנהיים", "Köln": "קלן",
@@ -2814,7 +2883,7 @@ _ddg_fail_until   = [0.0]   # מפסק זרם: אחרי כישלון, לא מנ�
 HE_ABBREV = {
     "תל אביב":     ['ת"א', 'ת״א'],
     "באר שבע":     ['ב"ש', 'ב״ש'],
-    "פתח תקווה":   ['פ"ת', 'פ״ת'],
+    "פתח תקווה":   ['פ"ת', 'פ״ת', 'פתח תקוה'],   # ספורט 1 כותב בוי"ו אחת
     "קריית שמונה": ['ק"ש', 'ק״ש'],
     "רמת גן":      ['ר"ג', 'ר״ג'],
     "כפר סבא":     ['כ"ס', 'כ״ס'],
@@ -3012,10 +3081,12 @@ def is_il_both_teams_en(title: str, home_en: str, away_en: str,
 
 
 def find_web_highlight(pages: list, link_pattern: str,
-                       home_names: list, away_names: list, base: str = ""):
+                       home_names: list, away_names: list, base: str = "",
+                       must_say_highlight: bool = False):
     """URL ישיר לכתבת התקציר באתר, או None. שתי הקבוצות חייבות להופיע
     בכותרת (אין תאריך בעמוד — לא מסתפקים בקבוצה אחת). כותרת עם "תקציר"
-    גוברת על קליפ ("צפו: ...") של אותו משחק."""
+    גוברת על קליפ ("צפו: ...") של אותו משחק.
+    must_say_highlight: רק כותרת עם "תקציר" — לעמוד שמערבב כתבות הכנה."""
     def team_in(names, text):
         return any(_web_team_in(n, text) for n in names)
 
@@ -3030,7 +3101,8 @@ def find_web_highlight(pages: list, link_pattern: str,
             url = href if href.startswith("http") else base + href
             if "תקציר" in t:
                 return url
-            best = best or url
+            if not must_say_highlight:
+                best = best or url
     return best
 
 
@@ -4954,7 +5026,8 @@ def _web_link(row, w):
         url = find_web_highlight(w["scrape_pages"], w["link_pattern"],
                                  _he_names(row["home_team"]),
                                  _he_names(row["away_team"]),
-                                 base=w.get("base", ""))
+                                 base=w.get("base", ""),
+                                 must_say_highlight=w.get("must_say_highlight", False))
     # 2. Google CSE — רק אם הוגדר מפתח
     if not url:
         wq = w["query"].format(home=to_hebrew_team(row["home_team"]),
@@ -5142,6 +5215,19 @@ def _mark_embed_split():
 
 
 @app.on_event("startup")
+def _apply_manual_leagues():
+    """ליגה ידנית לא מגיעה מהדפדפן ולא מהשרת: סיבוב חדש נולד ב-deploy,
+    ולכן הוא נכתב בעלייה — אחרת "לפי יום" לא היה מציג אותו עד שמישהו
+    נכנס לטאב. מבוסס diff, כך שהפעלה חוזרת אינה כותבת כלום."""
+    for lk, cfg in LEAGUES.items():
+        if cfg.get("source") == "manual":
+            try:
+                apply_manual_fixtures(lk)
+            except Exception as ex:
+                print(f"[manual] {lk}: {ex}")
+
+
+@app.on_event("startup")
 def _start_prefetch():
     # רק כשיש מפתח יוטיוב (פרודקשן). PREFETCH=0 מכבה.
     if YOUTUBE_API_KEY and os.environ.get("PREFETCH", "1") == "1":
@@ -5224,6 +5310,8 @@ def get_highlights(request: Request, match_id: str, lang: str = "he", client: in
         "match":     f"{row['home_team']} vs {row['away_team']}",
         "sources":   results,
         "web_links": web_links,
+        # ליגה שמקורה היחיד הוא אתר: "עוד לא עלה", ולא "אין מקור לליגה"
+        "has_web_source": bool(league.get("web_sources")),
         # ליגה שהמקורות שלה הם ערוצי מועדונים: אין מקור *למשחק הזה*,
         # כי לאף אחת משתי הקבוצות אין ערוץ. זה לא "הליגה עוד לא
         # הוגדרה", ובמדידה (2.10.26) זה 8 מתוך 72 משחקי הליגה
